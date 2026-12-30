@@ -28,6 +28,8 @@ class Violation(NamedTuple):
     column_number: int
     text: str
     physical_line: str | None
+    #: comment text searched for ``noqa``; ``None`` searches the line itself
+    noqa_comments: str | None = None
 
     def is_inline_ignored(self, disable_noqa: bool) -> bool:
         """Determine if a comment has been added to ignore this line.
@@ -37,14 +39,21 @@ class Violation(NamedTuple):
         :returns:
             True if error is ignored in-line, False otherwise.
         """
-        physical_line = self.physical_line
         # TODO(sigmavirus24): Determine how to handle stdin with linecache
         if disable_noqa:
             return False
 
-        if physical_line is None:
-            physical_line = linecache.getline(self.filename, self.line_number)
-        noqa_match = _find_noqa(physical_line)
+        if self.noqa_comments is not None:
+            # only actual comments may suppress a violation: a ``# noqa``
+            # inside a string literal is not a comment
+            noqa_match = _find_noqa(self.noqa_comments)
+        else:
+            physical_line = self.physical_line
+            if physical_line is None:
+                physical_line = linecache.getline(
+                    self.filename, self.line_number,
+                )
+            noqa_match = _find_noqa(physical_line)
         if noqa_match is None:
             LOG.debug("%r is not inline ignored", self)
             return False

@@ -78,6 +78,7 @@ def test_strip_utf_bom(first_line, default_options):
         (["#!/usr/bin/python", "a = 1", "# flake8:noqa"], True),
         (["#!/usr/bin/python", "a = 1  # flake8: noqa"], False),
         (["#!/usr/bin/python", "a = 1  # flake8:noqa"], False),
+        (["x = '# flake8: noqa'"], False),
     ],
 )
 def test_should_ignore_file(lines, expected, default_options):
@@ -187,6 +188,21 @@ def test_noqa_line_for_no_eol_at_end_of_file(default_options):
     l_1_2 = "from foo \\\nimport bar"
     assert file_processor.noqa_line_for(1) == l_1_2
     assert file_processor.noqa_line_for(2) == l_1_2
+
+
+def test_noqa_comments_for(default_options):
+    """Only comments, not strings, are searched for ``noqa``."""
+    file_processor = processor.FileProcessor(
+        "-",
+        default_options,
+        lines=[
+            "x = '# noqa'\n",
+            "y = 1  # noqa\n",
+        ],
+    )
+
+    assert file_processor.noqa_comments_for(1) == ""
+    assert file_processor.noqa_comments_for(2) == "# noqa"
 
 
 def test_next_line(default_options):

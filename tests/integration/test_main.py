@@ -259,6 +259,19 @@ x = """
     assert out == err == ""
 
 
+def test_noqa_in_string_is_not_ignored(tmpdir, capsys):
+    """See https://github.com/PyCQA/flake8/issues/1321."""
+    with tmpdir.as_cwd():
+        tmpdir.join("t.py").write("def f():\n    x = '# noqa'\n")
+        assert cli.main(["t.py"]) == 1
+
+    out, err = capsys.readouterr()
+    assert out == (
+        "t.py:2:5: F841 local variable 'x' is assigned to but never used\n"
+    )
+    assert err == ""
+
+
 def test_physical_line_file_not_ending_in_newline(tmpdir, capsys):
     """See https://github.com/PyCQA/pycodestyle/issues/960."""
     t_py_src = "def f():\n\tpass"

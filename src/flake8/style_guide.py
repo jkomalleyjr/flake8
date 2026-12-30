@@ -265,6 +265,7 @@ class StyleGuideManager:
         column_number: int,
         text: str,
         physical_line: str | None = None,
+        noqa_comments: str | None = None,
     ) -> int:
         """Handle an error reported by a check.
 
@@ -282,13 +283,21 @@ class StyleGuideManager:
             The text of the error message.
         :param physical_line:
             The actual physical line causing the error.
+        :param noqa_comments:
+            The comment text searched for ``noqa``.
         :returns:
             1 if the error was reported. 0 if it was ignored. This is to allow
             for counting of the number of errors found that were not ignored.
         """
         guide = self.style_guide_for(filename)
         return guide.handle_error(
-            code, filename, line_number, column_number, text, physical_line,
+            code,
+            filename,
+            line_number,
+            column_number,
+            text,
+            physical_line,
+            noqa_comments,
         )
 
 
@@ -380,6 +389,7 @@ class StyleGuide:
         column_number: int,
         text: str,
         physical_line: str | None = None,
+        noqa_comments: str | None = None,
     ) -> int:
         """Handle an error reported by a check.
 
@@ -413,6 +423,7 @@ class StyleGuide:
             column_number + 1,
             text,
             physical_line,
+            noqa_comments,
         )
         error_is_selected = (
             self.should_report_error(error.code) is Decision.Selected

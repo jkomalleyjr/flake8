@@ -278,46 +278,63 @@ class FileProcessor:
             self.tokens.append(token)
             yield token
 
-    def _noqa_line_range(self, min_line: int, max_line: int) -> dict[int, str]:
-        line_range = range(min_line, max_line + 1)
-        joined = "".join(self.lines[min_line - 1: max_line])
-        return dict.fromkeys(line_range, joined)
-
     @functools.cached_property
-    def _noqa_line_mapping(self) -> dict[int, str]:
-        """Map from line number to the line we'll search for `noqa` in."""
+    def _noqa_mappings(self) -> tuple[dict[int, str], dict[int, str]]:
+        """Map line numbers to their logical line and its comments.
+
+        The comments are the text of the ``COMMENT`` tokens in the logical
+        line: a ``# noqa`` inside a string literal is not a comment and
+        must not suppress anything.
+        """
         try:
             file_tokens = self.file_tokens
         except (tokenize.TokenError, SyntaxError):
             # if we failed to parse the file tokens, we'll always fail in
             # the future, so set this so the code does not try again
-            return {}
+            return {}, {}
         else:
-            ret = {}
+            lines: dict[int, str] = {}
+            comments: dict[int, str] = {}
 
             min_line = len(self.lines) + 2
             max_line = -1
-            for tp, _, (s_line, _), (e_line, _), _ in file_tokens:
+            logical_comments: list[str] = []
+            for tp, text, (s_line, _), (e_line, _), _ in file_tokens:
                 if tp == tokenize.ENDMARKER or tp == tokenize.DEDENT:
                     continue
 
                 min_line = min(min_line, s_line)
                 max_line = max(max_line, e_line)
 
+                if tp == tokenize.COMMENT:
+                    logical_comments.append(text)
+
                 if tp in (tokenize.NL, tokenize.NEWLINE):
-                    ret.update(self._noqa_line_range(min_line, max_line))
+                    line_range = range(min_line, max_line + 1)
+                    joined = "".join(self.lines[min_line - 1: max_line])
+                    lines.update(dict.fromkeys(line_range, joined))
+                    comments.update(
+                        dict.fromkeys(
+                            line_range, "\n".join(logical_comments),
+                        ),
+                    )
 
                     min_line = len(self.lines) + 2
                     max_line = -1
+                    logical_comments = []
 
-            return ret
+            return lines, comments
 
     def noqa_line_for(self, line_number: int) -> str | None:
-        """Retrieve the line which will be used to determine noqa."""
+        """Retrieve the logical line for a line number."""
         # NOTE(sigmavirus24): Some plugins choose to report errors for empty
         # files on Line 1. In those cases, we shouldn't bother trying to
         # retrieve a physical line (since none exist).
-        return self._noqa_line_mapping.get(line_number)
+        return self._noqa_mappings[0].get(line_number)
+
+    def noqa_comments_for(self, line_number: int) -> str | None:
+        """Retrieve the comments which will be searched for ``noqa``."""
+        return self._noqa_mappings[1].get(line_number)
 
     def next_line(self) -> str:
         """Get the next line from the list."""
@@ -360,11 +377,32 @@ class FileProcessor:
             True if a line matches :attr:`defaults.NOQA_FILE`,
             otherwise False
         """
+        try:
+            comments = [
+                (text, start)
+                for tp, text, start, _, _ in self.file_tokens
+                if tp == tokenize.COMMENT
+            ]
+        except (tokenize.TokenError, SyntaxError):
+            # Without tokens we cannot tell comments from strings; fall
+            # back to searching the raw lines, as before.
+            comments = [(line, (0, 0)) for line in self.lines]
+
+        def is_own_line(start: tuple[int, int]) -> bool:
+            line_number, column = start
+            if not line_number:
+                # the raw-line fallback above
+                return True
+            return not self.lines[line_number - 1][:column].strip()
+
         if not self.options.disable_noqa and any(
-            defaults.NOQA_FILE.match(line) for line in self.lines
+            defaults.NOQA_FILE.match(text) and is_own_line(start)
+            for text, start in comments
         ):
             return True
-        elif any(defaults.NOQA_FILE.search(line) for line in self.lines):
+        elif any(
+            defaults.NOQA_FILE.search(text) for text, _ in comments
+        ):
             LOG.warning(
                 "Detected `flake8: noqa` on line with code. To ignore an "
                 "error on a line use `noqa` instead.",
